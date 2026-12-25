@@ -1,0 +1,102 @@
+@import "tailwindcss";
+
+html {
+  font-size: clamp(14px, 0.2vw + 13.5px, 16px);
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  overflow-x: hidden;
+}
+
+@keyframes flowDashMove {
+  from {
+    stroke-dashoffset: 36;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes packetTravelX {
+  0% {
+    transform: translateX(0px) scale(0.7);
+    opacity: 0;
+  }
+  12% {
+    transform: translateX(14px) scale(1);
+    opacity: 1;
+  }
+  88% {
+    transform: translateX(102px) scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(116px) scale(0.7);
+    opacity: 0;
+  }
+}
+
+@keyframes packetTravelY {
+  0% {
+    transform: translateY(0px) scale(0.7);
+    opacity: 0;
+  }
+  15% {
+    transform: translateY(8px) scale(1);
+    opacity: 1;
+  }
+  85% {
+    transform: translateY(34px) scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(42px) scale(0.7);
+    opacity: 0;
+  }
+}
+
+@keyframes stageRingSweep {
+  0% {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  100% {
+    transform: scale(1.06);
+    opacity: 0;
+  }
+}
+
+.medallion-dash-active {
+  stroke-dasharray: 8 10;
+  animation: flowDashMove 1.1s linear infinite;
+}
+
+.medallion-dash-slow {
+  stroke-dasharray: 6 12;
+  animation: flowDashMove 2.2s linear infinite;
+}
+
+.medallion-packet-x {
+  will-change: transform, opacity;
+  animation: packetTravelX 2.1s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+}
+
+.medallion-packet-y {
+  will-change: transform, opacity;
+  animation: packetTravelY 1.8s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+}
+
+.medallion-stage-halo {
+  animation: stageRingSweep 1.6s ease-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .medallion-dash-active,
+  .medallion-dash-slow,
+  .medallion-packet-x,
+  .medallion-packet-y,
+  .medallion-stage-halo {
+    animation: none !important;
+  }
+}
