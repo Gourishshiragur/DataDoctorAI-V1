@@ -76,6 +76,144 @@ const TEAM_AGENTS = [
   }
 ];
 
+function renderInline(text: string): React.ReactNode[] {
+  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+  return parts.map((part, i) => {
+    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+      return (
+        <strong key={i} className="font-semibold text-white">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
+      return (
+        <code key={i} className="px-1 py-0.5 rounded bg-slate-800 text-cyan-300 font-mono text-[10px]">
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    return <React.Fragment key={i}>{part}</React.Fragment>;
+  });
+}
+
+function FormattedMessage({ content }: { content: string }) {
+  const lines = (content || "").split("\n");
+  const blocks: React.ReactNode[] = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const trimmed = lines[i].trim();
+
+    if (!trimmed) {
+      i++;
+      continue;
+    }
+
+    if (/^-{3,}$/.test(trimmed)) {
+      blocks.push(<hr key={`hr-${i}`} className="border-slate-800 my-2" />);
+      i++;
+      continue;
+    }
+
+    // Markdown table block
+    if (trimmed.startsWith("|") && i + 1 < lines.length && /^\|\s*[-:|\s]+\|$/.test(lines[i + 1].trim())) {
+      const parseRow = (line: string) =>
+        line
+          .trim()
+          .replace(/^\|/, "")
+          .replace(/\|$/, "")
+          .split("|")
+          .map((c) => c.trim());
+
+      const headers = parseRow(trimmed);
+      i += 2;
+      const bodyRows: string[][] = [];
+      while (i < lines.length && lines[i].trim().startsWith("|")) {
+        bodyRows.push(parseRow(lines[i]));
+        i++;
+      }
+
+      blocks.push(
+        <div key={`tbl-${i}`} className="overflow-x-auto my-2 rounded-lg border border-slate-800 bg-slate-900/70">
+          <table className="w-full text-left border-collapse text-[11px]">
+            <thead className="bg-slate-900 border-b border-slate-800">
+              <tr>
+                {headers.map((h, hi) => (
+                  <th key={hi} className="px-2.5 py-1.5 font-mono text-[10px] text-slate-300 whitespace-nowrap font-semibold">
+                    {renderInline(h)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-800/70">
+              {bodyRows.map((row, ri) => (
+                <tr key={ri} className="hover:bg-slate-800/40">
+                  {row.map((cell, ci) => (
+                    <td key={ci} className="px-2.5 py-1.5 text-slate-200 whitespace-nowrap">
+                      {renderInline(cell)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+      continue;
+    }
+
+    // Headings
+    if (trimmed.startsWith("### ")) {
+      blocks.push(
+        <h4 key={`h-${i}`} className="text-xs font-semibold text-cyan-300 mt-2.5 mb-1">
+          {renderInline(trimmed.slice(4))}
+        </h4>
+      );
+      i++;
+      continue;
+    }
+    if (trimmed.startsWith("## ")) {
+      blocks.push(
+        <h3 key={`h2-${i}`} className="text-sm font-semibold text-white mt-2.5 mb-1">
+          {renderInline(trimmed.slice(3))}
+        </h3>
+      );
+      i++;
+      continue;
+    }
+
+    // Bullet list items
+    if (/^[•*-]\s+/.test(trimmed)) {
+      const items: string[] = [];
+      while (i < lines.length && /^[•*-]\s+/.test(lines[i].trim())) {
+        items.push(lines[i].trim().replace(/^[•*-]\s+/, ""));
+        i++;
+      }
+      blocks.push(
+        <ul key={`ul-${i}`} className="space-y-1 my-1 pl-1">
+          {items.map((item, idx) => (
+            <li key={idx} className="flex items-start gap-2 text-slate-200">
+              <span className="text-cyan-400 mt-0.5 shrink-0">•</span>
+              <span className="min-w-0">{renderInline(item)}</span>
+            </li>
+          ))}
+        </ul>
+      );
+      continue;
+    }
+
+    blocks.push(
+      <p key={`p-${i}`} className="text-slate-200 leading-relaxed my-1">
+        {renderInline(trimmed)}
+      </p>
+    );
+    i++;
+  }
+
+  return <div className="space-y-0.5">{blocks}</div>;
+}
+
 function TraceAndSources({
   message,
   onApprovePatch,
@@ -612,10 +750,10 @@ export default function ConversationalAIView({
                     className={`px-4 py-3 rounded-xl text-xs leading-relaxed ${
                       m.role === "user"
                         ? "bg-cyan-500 text-slate-950 font-semibold rounded-tr-none"
-                        : "bg-slate-950 border border-slate-800 text-slate-200 rounded-tl-none whitespace-pre-wrap"
+                        : "bg-slate-950 border border-slate-800 text-slate-200 rounded-tl-none"
                     }`}
                   >
-                    {m.content}
+                    {m.role === "assistant" ? <FormattedMessage content={m.content} /> : m.content}
                   </div>
                   {m.role === "assistant" && (
                     <TraceAndSources
@@ -745,10 +883,10 @@ export default function ConversationalAIView({
                     className={`px-4 py-3 rounded-xl text-xs leading-relaxed ${
                       m.role === "user"
                         ? "bg-cyan-500 text-slate-950 font-semibold rounded-tr-none"
-                        : "bg-slate-950 border border-slate-800 text-slate-200 rounded-tl-none whitespace-pre-wrap"
+                        : "bg-slate-950 border border-slate-800 text-slate-200 rounded-tl-none"
                     }`}
                   >
-                    {m.content}
+                    {m.role === "assistant" ? <FormattedMessage content={m.content} /> : m.content}
                   </div>
                   {m.role === "assistant" && (
                     <div className="mt-2 w-full">

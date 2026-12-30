@@ -155,7 +155,7 @@ export default function PortfolioShowcaseView({ onNavigate, onRefreshData }: Por
 
   const handleDownloadBrief = () => {
     const lines = [
-      "Gourish Shiragur — DataDoctor AI (Senior Data & AI Engineering Case Study)",
+      "Gourish Shiragur — DataDoctor AI (Data & AI Engineering Case Study)",
       "Portfolio: https://gourishshiragur.github.io/portfolio/",
       "GitHub: https://github.com/Gourishshiragur/DataDoctorAI-V1",
       "",
@@ -169,6 +169,11 @@ export default function PortfolioShowcaseView({ onNavigate, onRefreshData }: Por
       "4. Executive BI Reporting: Recharts dashboards (Revenue by Category, Daily Trend, Banking Fraud Risk Donut, Channel Volume, Medallion Funnel) with reconciliation assertions & CSV/PDF export.",
       "5. Production AI & MCP: Hybrid BM25 + dense vector RRF RAG, closed-loop incident memory, groundedness scoring, automated Hit@3/MRR evaluation harness, and standard JSON-RPC 2.0 MCP server (8 tools).",
       "6. Security & Reliability: AES-256-GCM secrets vault, immutable SHA-256 hash-chained audit log, SSRF-safe HTTPS fetcher, OpenTelemetry-style trace spans, Node.js automated tests, Dockerfile, and CI template.",
+      "",
+      "HONEST SCOPE (REAL VS SIMULATED FOR $0)",
+      "- Real today: Public HTTPS API pulls, SQLite read-only SQL, Medallion transforms, PII masking, SHA-256 audit log, MCP JSON-RPC 2.0 server, Hybrid RAG + groundedness, Databricks SQL sync, 15 automated tests.",
+      "- Simulated for $0 cost: Amazon SP-API & Banking/Plaid feeds (require paid business approval), local JSON/SQLite storage instead of distributed Spark/Kafka/S3.",
+      "- Production scale path: Swap local storage -> S3/ADLS Delta Lake, simulated streams -> Kafka + Spark Structured Streaming, hash vectors -> pgvector/Vector Search.",
       "",
       "LIVE RUNTIME SNAPSHOT",
       `- Lake Tables Active: ${health?.lakeTableCount ?? "N/A"}`,
@@ -194,13 +199,13 @@ export default function PortfolioShowcaseView({ onNavigate, onRefreshData }: Por
           <div className="space-y-2 max-w-3xl">
             <span className="text-[11px] font-mono uppercase tracking-wider text-cyan-400 flex items-center gap-1.5">
               <Award className="h-3.5 w-3.5" />
-              Gourish Shiragur · Senior Data &amp; AI Engineer Portfolio Project
+              Gourish Shiragur · Data &amp; AI Engineering Portfolio Project
             </span>
             <h2 className="text-2xl font-bold text-white tracking-tight">
               DataDoctor AI — End-to-End Production Case Study
             </h2>
             <p className="text-sm text-slate-300 leading-relaxed">
-              Built to demonstrate 5+ years of real-world Data Engineering, Cloud Lakehouse, GenAI/RAG, MCP, and Security depth in one runnable 100% free app—no fake mock screenshots. Run the 60-second demo below to watch live APIs, Amazon-style e-commerce, and banking streams flow into Gold charts, SQL, Databricks SQL, and grounded AI diagnostics.
+              An interactive, 100% free platform demonstrating real production data engineering patterns—multi-source ingestion, Medallion architecture, data quality, SQL/Databricks sync, Hybrid RAG, MCP, and security. Built to be transparently explainable in any interview, including what runs live today versus what is simulated to stay free.
             </p>
           </div>
 
@@ -385,6 +390,75 @@ export default function PortfolioShowcaseView({ onNavigate, onRefreshData }: Por
               </button>
             </div>
           ))}
+        </div>
+      </div>
+
+      {/* Honest Scope: Real Today vs Simulated ($0) vs How It Scales */}
+      <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-3">
+        <div>
+          <h3 className="text-sm font-semibold text-white">Transparent Engineering Scope (Real vs Simulated vs Production Scale)</h3>
+          <p className="text-[11px] text-slate-400 mt-0.5">
+            Senior interviewers value honesty about trade-offs over buzzwords—here is exactly what runs live here versus how it maps to large enterprise cloud scale.
+          </p>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+          <div className="p-3.5 bg-slate-950 border border-emerald-500/25 rounded-xl space-y-1.5">
+            <span className="text-[10px] font-mono uppercase text-emerald-400 font-semibold block">Real &amp; Live Today ($0)</span>
+            <ul className="space-y-1 text-[11px] text-slate-300 list-disc pl-4">
+              <li>Public HTTPS API ingestion (Catalog, FX rates, Weather)</li>
+              <li>Medallion transforms, FX normalization, catalog joins &amp; dedup</li>
+              <li>Built-in SQLite read-only SQL Workbench &amp; Recharts Gold BI</li>
+              <li>Databricks Free SQL connectivity &amp; Unity Catalog SQL sync</li>
+              <li>JSON-RPC 2.0 MCP server (8 tools), Hybrid RAG &amp; groundedness</li>
+              <li>PII masking, AES-256-GCM vault, SHA-256 audit chain &amp; 15 tests</li>
+            </ul>
+          </div>
+          <div className="p-3.5 bg-slate-950 border border-amber-500/25 rounded-xl space-y-1.5">
+            <span className="text-[10px] font-mono uppercase text-amber-400 font-semibold block">Simulated for $0 Access</span>
+            <ul className="space-y-1 text-[11px] text-slate-300 list-disc pl-4">
+              <li>Amazon Orders stream (real SP-API needs business approval)</li>
+              <li>Banking Transactions stream (real Plaid/bank APIs are gated)</li>
+              <li>Single-node JSON + SQLite storage instead of distributed Spark</li>
+              <li>Local hash embeddings instead of paid embedding APIs</li>
+            </ul>
+          </div>
+          <div className="p-3.5 bg-slate-950 border border-cyan-500/25 rounded-xl space-y-1.5">
+            <span className="text-[10px] font-mono uppercase text-cyan-400 font-semibold block">How to Scale to 100M+ Rows</span>
+            <ul className="space-y-1 text-[11px] text-slate-300 list-disc pl-4">
+              <li>Replace local JSON/SQLite → S3 / ADLS Delta Lake + Iceberg</li>
+              <li>Replace simulators → Kafka / Event Hubs + Spark Streaming</li>
+              <li>Replace SQL engine → Databricks Photon / Snowflake / BigQuery</li>
+              <li>Replace local hash vectors → pgvector / Databricks Vector Search</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      {/* Interview Cheat Sheet */}
+      <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-3">
+        <div>
+          <h3 className="text-sm font-semibold text-white">2-Minute Interview Cheat Sheet (Explain What You Built)</h3>
+          <p className="text-[11px] text-slate-400 mt-0.5">
+            Plain-English answers to the exact technical questions recruiters and hiring managers ask about this project.
+          </p>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+          <div className="p-3.5 bg-slate-950 border border-slate-800 rounded-xl space-y-1">
+            <p className="font-semibold text-cyan-300">1. Why Quarantine instead of dropping bad rows?</p>
+            <p className="text-[11px] text-slate-300 leading-relaxed">Silent drops hide revenue and break audits. Routing null IDs or negative amounts to Quarantine with exact reasons keeps Gold accurate while letting engineers inspect and replay bad data.</p>
+          </div>
+          <div className="p-3.5 bg-slate-950 border border-slate-800 rounded-xl space-y-1">
+            <p className="font-semibold text-cyan-300">2. How do you stop duplicates when a pipeline reruns?</p>
+            <p className="text-[11px] text-slate-300 leading-relaxed">Idempotency: Silver deduplicates by natural keys (order_id / txn_id) and tracks watermarks, so re-running the same batch never double-counts revenue.</p>
+          </div>
+          <div className="p-3.5 bg-slate-950 border border-slate-800 rounded-xl space-y-1">
+            <p className="font-semibold text-cyan-300">3. How does your AI avoid making up revenue numbers?</p>
+            <p className="text-[11px] text-slate-300 leading-relaxed">Before answering, the backend reads every Gold and Quarantine table, pre-computes verified sums via SQLite SQL, masks PII, and scores numeric groundedness against the real retrieved context.</p>
+          </div>
+          <div className="p-3.5 bg-slate-950 border border-slate-800 rounded-xl space-y-1">
+            <p className="font-semibold text-cyan-300">4. What is MCP and why expose it here?</p>
+            <p className="text-[11px] text-slate-300 leading-relaxed">Model Context Protocol (JSON-RPC 2.0) lets external AI tools like Claude Desktop or Cursor securely call our 8 read-only data tools (SQL, contracts, PII scan, incident memory) through one standard endpoint.</p>
+          </div>
         </div>
       </div>
     </div>

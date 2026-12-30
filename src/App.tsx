@@ -12,6 +12,7 @@ import SeniorStudioView from "./components/SeniorStudioView";
 import IngestionHubView from "./components/IngestionHubView";
 import GoldReportView from "./components/GoldReportView";
 import PortfolioShowcaseView from "./components/PortfolioShowcaseView";
+import ArchitectPlaybookView from "./components/ArchitectPlaybookView";
 import AuthModal, { AuthenticatedUser } from "./components/AuthModal";
 import { Pipeline, PipelineRun, CredentialSettings } from "./types";
 
@@ -225,6 +226,10 @@ export default function App() {
             onNavigate={navigateTab}
             onRefreshData={loadData}
           />
+        )}
+
+        {activeTab === "playbook" && (
+          <ArchitectPlaybookView onNavigate={navigateTab} />
         )}
 
         {activeTab === "sources" && (
