@@ -10,6 +10,13 @@ import {
   validatePatchDryRun,
   PatchValidationResult
 } from "./ragEval";
+import {
+  createTraceId,
+  evaluateAnswerGroundedness,
+  recordTraceSpan,
+  searchIncidentMemory
+} from "./incidentMemory";
+import { executeReadOnlyLakeSql, listSyncedSqlTables } from "./sqlWorkbench";
 
 export interface RAGDocument {
   id: string;
@@ -44,6 +51,14 @@ export interface AgentExecutionResult {
   piiRedactedCount?: number;
   sources: RAGHit[];
   toolCalls: AgentToolTrace[];
+  traceId?: string;
+  groundedness?: {
+    score: number;
+    checkedNumbers: number;
+    supportedNumbers: number;
+    unsupportedNumbers: string[];
+    verdict: "HIGH" | "MEDIUM" | "LOW";
+  };
   proposedPatch?: {
     pipelineId: string;
     stepId: string;
@@ -371,6 +386,7 @@ export async function executeAgentWorkflow(params: {
 }): Promise<AgentExecutionResult> {
   const { agentRole, query, history = [], settings, pipelines, runs, logs } = params;
   const workflowStart = Date.now();
+  const traceId = createTraceId();
   const toolCalls: AgentToolTrace[] = [];
 
   // Guard outbound & indexed queries with PII redaction
@@ -480,6 +496,35 @@ export async function executeAgentWorkflow(params: {
     }
   }
 
+  // Tool 5: Closed-loop Incident Memory lookup (learns from previously approved fixes)
+  const memoryHits = runTool("search_incident_memory", `query="${safeQuery.slice(0, 50)}"`, () => {
+    const matches = searchIncidentMemory(failedRun ? `${safeQuery} ${failedRun.pipeline_name}` : safeQuery, 2);
+    return {
+      value: matches,
+      summary: matches.length > 0
+        ? `Matched ${matches.length} past resolved incident(s) (top similarity ${(matches[0].similarity * 100).toFixed(0)}%)`
+        : "No matching prior incidents in closed-loop memory."
+    };
+  });
+
+  // Tool 6: Real read-only SQL verification against synced SQLite lake tables
+  let sqlSnapshotText = "";
+  const goldSqlTables = listSyncedSqlTables().filter((t) => t.layer === "gold");
+  if (goldSqlTables.length > 0) {
+    const sampleTable = goldSqlTables[0].sqlTableName;
+    const sqlRes = runTool("query_lake_sql", `SELECT * FROM ${sampleTable} LIMIT 5`, () => {
+      const r = executeReadOnlyLakeSql(`SELECT * FROM "${sampleTable}" LIMIT 5`, 5);
+      return {
+        value: r,
+        summary: r.ok ? `Executed live SQL in ${r.executionMs}ms (${r.rowCount} rows)` : `SQL error: ${r.error}`,
+        status: r.ok ? "ok" : "warn"
+      };
+    });
+    if (sqlRes.ok && sqlRes.rows.length > 0) {
+      sqlSnapshotText = `Live SQL Verification (${sampleTable}): ${JSON.stringify(sqlRes.rows)}`;
+    }
+  }
+
   // Gather live Gold summary for grounded responses
   const goldTables = lakeTables.filter((t) => t.layer === "gold");
   const primaryGold = goldTables.length > 0 ? getLakeTable("gold", goldTables[0].id) : null;
@@ -503,22 +548,43 @@ export async function executeAgentWorkflow(params: {
 
   const systemInstruction = `You are the ${agentRole} inside DataDoctor AI. Answer strictly grounded in the real workspace telemetry, lake tables, and RAG context provided below. Be crisp, concrete, and honest about exact row counts and errors. Do not invent fake metrics.`;
 
-  const safeContext = redactPII(groundingContext);
+  const memoryBlock = memoryHits.length > 0
+    ? `Closed-Loop Incident Memory:\n${memoryHits.map((m) => `- [${m.outcome} | sim=${m.similarity}] ${m.errorSignature} -> ${m.appliedFix}`).join("\n")}`
+    : "";
+
+  const safeContext = redactPII([groundingContext, memoryBlock, sqlSnapshotText].filter(Boolean).join("\n\n"));
   const totalPiiRedacted = piiResult.redactedCount + safeContext.redactedCount;
 
   const finalize = (provider: AgentExecutionResult["provider"], responseText: string): AgentExecutionResult => {
     const latencyMs = Math.max(1, Date.now() - workflowStart);
     const inTokens = Math.ceil((safeContext.sanitized.length + safeQuery.length) / 4);
     const outTokens = Math.ceil(responseText.length / 4);
+    const groundedness = evaluateAnswerGroundedness(responseText, `${safeContext.sanitized}\n${safeQuery}`);
+
     recordAIUsage({
       agentRole,
       provider,
       inputTokens: inTokens,
       outputTokens: outTokens,
       latencyMs,
-      estimatedCostUSD: provider === "local-rag-free" || provider === "ollama-local" ? 0 : 0,
+      estimatedCostUSD: 0,
       piiRedactedCount: totalPiiRedacted
     });
+    recordTraceSpan({
+      traceId,
+      component: "agent",
+      operation: `workflow:${agentRole}`,
+      status: groundedness.verdict === "LOW" ? "WARN" : "OK",
+      durationMs: latencyMs,
+      attributes: {
+        provider,
+        toolsCalled: toolCalls.length,
+        sourcesCount: sources.length,
+        groundednessScore: groundedness.score,
+        piiMasked: totalPiiRedacted
+      }
+    });
+
     return {
       response: responseText,
       agentRole,
@@ -527,6 +593,8 @@ export async function executeAgentWorkflow(params: {
       piiRedactedCount: totalPiiRedacted,
       sources,
       toolCalls,
+      traceId,
+      groundedness,
       proposedPatch
     };
   };

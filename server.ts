@@ -31,7 +31,10 @@ import {
   registerUser,
   revokeSessionToken
 } from "./server/authDb";
-import { testDatabricksConnection } from "./server/databricksTester";
+import { testDatabricksConnection, runDatabricksSqlPipeline } from "./server/databricksTester";
+import { handleMcpJsonRpc, listMcpResources, MCP_PROMPTS, MCP_PROTOCOL_VERSION, MCP_SERVER_INFO, MCP_TOOLS } from "./server/mcpServer";
+import { executeReadOnlyLakeSql, listSyncedSqlTables, syncLakeToSqlite } from "./server/sqlWorkbench";
+import { createTraceId, listIncidentMemory, listTraceSpans, recordResolvedIncident, recordTraceSpan } from "./server/incidentMemory";
 import {
   appendAuditLog,
   createApiKey,
@@ -1500,6 +1503,19 @@ app.post("/api/repair", async (req, res) => {
   if (apply) {
     step.code = patch.repairedCode;
     writeJSON(PIPELINES_FILE, pipelines);
+    recordResolvedIncident({
+      errorSignature: String(errorMessage || `Pipeline step failure in ${step.name}`),
+      pipelineId: String(pipelineId),
+      stepId: String(step.id),
+      rootCause: patch.explanation,
+      appliedFix: patch.repairedCode,
+      outcome: "RESOLVED"
+    });
+    appendAuditLog({
+      action: "INCIDENT_LEARNED",
+      resource: `${pipelineId}/${step.id}`,
+      details: "Saved approved patch to closed-loop incident memory"
+    });
   }
   res.json({ success: true, repairedCode: patch.repairedCode, explanation: patch.explanation });
 });
@@ -2108,6 +2124,149 @@ app.post("/api/databricks/test", authRateLimit, async (req, res) => {
   } catch (err: any) {
     res.status(500).json({ error: err?.message || "Databricks connection test failed." });
   }
+});
+
+// 8. Real Databricks Free Edition Serverless SQL Bronze->Silver->Gold Runner
+app.post("/api/databricks/run-sql", authRateLimit, async (req, res) => {
+  const saved = readJSON<CredentialSettings>(SETTINGS_FILE, { mode: "Demo" });
+  const host = String(req.body?.databricksHost ?? saved.databricksHost ?? "");
+  const token = String(req.body?.databricksToken || saved.databricksToken || "");
+  const warehouseId = req.body?.warehouseId ? String(req.body.warehouseId) : undefined;
+  const started = Date.now();
+  const traceId = createTraceId();
+
+  const result = await runDatabricksSqlPipeline({ host, token, warehouseId });
+  recordTraceSpan({
+    traceId,
+    component: "databricks",
+    operation: "run_serverless_sql_pipeline",
+    status: result.ok ? "OK" : "WARN",
+    durationMs: Date.now() - started,
+    attributes: { steps: result.steps.length, warehouse: result.warehouseName || "auto" }
+  });
+  appendAuditLog({
+    action: "DATABRICKS_SQL_PIPELINE",
+    resource: result.warehouseName || "sql_warehouse",
+    status: result.ok ? "OK" : "WARN",
+    details: result.ok ? `Executed ${result.steps.length} SQL stages` : (result.error || "Execution incomplete")
+  });
+  res.json(result);
+});
+
+// 9. Model Context Protocol (MCP) Server — JSON-RPC 2.0 Streamable HTTP
+app.post("/mcp", (req, res) => {
+  const ctx = {
+    pipelines: getPipelines(),
+    runs: readJSON<PipelineRun[]>(RUNS_FILE, []),
+    logs: readJSON<ExecutionLog[]>(LOGS_FILE, [])
+  };
+  const { status, payload } = handleMcpJsonRpc(req.body, ctx);
+  if (status === 204) {
+    return res.status(204).end();
+  }
+  res.status(status).json(payload);
+});
+
+app.get("/api/mcp/info", (req, res) => {
+  const protocol = req.headers["x-forwarded-proto"] || req.protocol || "http";
+  const hostHeader = req.get("host") || `localhost:${PORT}`;
+  const mcpUrl = `${protocol}://${hostHeader}/mcp`;
+  res.json({
+    serverInfo: MCP_SERVER_INFO,
+    protocolVersion: MCP_PROTOCOL_VERSION,
+    endpoint: mcpUrl,
+    tools: MCP_TOOLS,
+    resources: listMcpResources(),
+    prompts: MCP_PROMPTS,
+    claudeConfig: {
+      mcpServers: {
+        "datadoctor-ai": {
+          type: "http",
+          url: mcpUrl
+        }
+      }
+    }
+  });
+});
+
+// 10. Built-in SQLite Lake SQL Query Workbench (Read-Only Analytical Engine)
+app.get("/api/sql/tables", (_req, res) => {
+  try {
+    res.json({ tables: listSyncedSqlTables() });
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || "Failed to list SQL tables." });
+  }
+});
+
+app.post("/api/sql/sync", (_req, res) => {
+  try {
+    const tables = syncLakeToSqlite();
+    res.json({ success: true, tables });
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || "Failed to sync lake to SQLite." });
+  }
+});
+
+app.post("/api/sql/query", (req, res) => {
+  const sql = String(req.body?.sql || "");
+  const traceId = createTraceId();
+  const result = executeReadOnlyLakeSql(sql, 200);
+  recordTraceSpan({
+    traceId,
+    component: "sql",
+    operation: "query_lake_sql",
+    status: result.ok ? "OK" : "ERROR",
+    durationMs: result.executionMs,
+    attributes: { rowCount: result.rowCount, truncated: result.truncated }
+  });
+  res.status(result.ok ? 200 : 400).json({ ...result, traceId });
+});
+
+// 11. Closed-Loop Incident Memory & OpenTelemetry-Style Traces
+app.get("/api/incidents", (_req, res) => {
+  res.json(listIncidentMemory());
+});
+
+app.post("/api/incidents", (req, res) => {
+  const { errorSignature, pipelineId, stepId, rootCause, appliedFix } = req.body || {};
+  if (!errorSignature || !appliedFix) {
+    return res.status(400).json({ error: "errorSignature and appliedFix are required." });
+  }
+  const saved = recordResolvedIncident({
+    errorSignature: String(errorSignature),
+    pipelineId: String(pipelineId || "custom"),
+    stepId: String(stepId || "manual"),
+    rootCause: String(rootCause || "Recorded manually"),
+    appliedFix: String(appliedFix),
+    outcome: "RESOLVED"
+  });
+  appendAuditLog({
+    action: "INCIDENT_RECORDED",
+    resource: saved.id,
+    details: `Saved resolved incident pattern for ${saved.pipelineId}`
+  });
+  res.status(201).json({ success: true, incident: saved });
+});
+
+app.get("/api/traces", (_req, res) => {
+  res.json(listTraceSpans(60));
+});
+
+// 12. Structured Health Check
+app.get("/api/health", (_req, res) => {
+  const auditChain = verifyAuditChain();
+  const tables = listLakeTables();
+  const incidents = listIncidentMemory();
+  res.json({
+    status: auditChain.valid ? "healthy" : "degraded",
+    uptimeSeconds: Math.floor(process.uptime()),
+    engine: "Node.js + SQLite (node:sqlite) + MCP JSON-RPC 2.0",
+    lakeTableCount: tables.length,
+    mcpToolCount: MCP_TOOLS.length,
+    incidentMemoryCount: incidents.length,
+    auditChainValid: auditChain.valid,
+    timestamp: new Date().toISOString()
+  });
 });
 
 // Serve static frontend assets or hook Vite middleware

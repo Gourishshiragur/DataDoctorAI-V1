@@ -37,6 +37,14 @@ interface AgentMessage {
   sources?: RAGHit[];
   toolCalls?: AgentToolTrace[];
   proposedPatch?: ProposedPatch;
+  traceId?: string;
+  groundedness?: {
+    score: number;
+    checkedNumbers: number;
+    supportedNumbers: number;
+    unsupportedNumbers: string[];
+    verdict: "HIGH" | "MEDIUM" | "LOW";
+  };
 }
 
 interface RAGStats {
@@ -125,6 +133,23 @@ function TraceAndSources({
           )}
           {Boolean(message.piiRedactedCount && message.piiRedactedCount > 0) && (
             <span className="text-amber-400">· {message.piiRedactedCount} PII masked</span>
+          )}
+          {message.groundedness && (
+            <span
+              className={
+                message.groundedness.verdict === "HIGH"
+                  ? "text-emerald-400"
+                  : message.groundedness.verdict === "MEDIUM"
+                  ? "text-amber-400"
+                  : "text-rose-400"
+              }
+              title={`Numeric claims verified against retrieved sources (${message.groundedness.supportedNumbers}/${message.groundedness.checkedNumbers})`}
+            >
+              · Grounded {message.groundedness.score}%
+            </span>
+          )}
+          {message.traceId && (
+            <span className="text-slate-500">· {message.traceId}</span>
           )}
         </div>
       )}
@@ -384,7 +409,9 @@ export default function ConversationalAIView({
           content: data.response || data.error || "No response returned.",
           sources: data.sources,
           toolCalls: data.toolCalls,
-          proposedPatch: data.proposedPatch
+          proposedPatch: data.proposedPatch,
+          traceId: data.traceId,
+          groundedness: data.groundedness
         }
       ]);
       loadStats();
@@ -441,7 +468,9 @@ export default function ConversationalAIView({
           content: data.response || data.error || "No response returned.",
           sources: data.sources,
           toolCalls: data.toolCalls,
-          proposedPatch: data.proposedPatch
+          proposedPatch: data.proposedPatch,
+          traceId: data.traceId,
+          groundedness: data.groundedness
         }
       ]);
       loadStats();

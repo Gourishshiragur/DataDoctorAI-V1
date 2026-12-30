@@ -8,6 +8,7 @@ import SettingsView from "./components/SettingsView";
 import ConversationalAIView from "./components/ConversationalAIView";
 import DataLakeExplorerView from "./components/DataLakeExplorerView";
 import EnterpriseHubView from "./components/EnterpriseHubView";
+import SeniorStudioView from "./components/SeniorStudioView";
 import AuthModal, { AuthenticatedUser } from "./components/AuthModal";
 import { Pipeline, PipelineRun, CredentialSettings } from "./types";
 
@@ -277,6 +278,10 @@ export default function App() {
             }}
             onRefreshData={loadData}
           />
+        )}
+
+        {activeTab === "studio" && (
+          <SeniorStudioView />
         )}
 
         {activeTab === "enterprise" && (

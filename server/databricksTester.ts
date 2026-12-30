@@ -285,3 +285,110 @@ export async function testDatabricksConnection(input: {
     recommendation
   };
 }
+
+export interface DatabricksSqlStepResult {
+  step: string;
+  statement: string;
+  ok: boolean;
+  columns?: string[];
+  rows?: any[][];
+  error?: string;
+  durationMs: number;
+}
+
+export async function runDatabricksSqlPipeline(input: {
+  host: string;
+  token: string;
+  warehouseId?: string;
+}): Promise<{ ok: boolean; warehouseId?: string; warehouseName?: string; steps: DatabricksSqlStepResult[]; error?: string }> {
+  const host = normalizeAndValidateDatabricksHost(input.host);
+  const token = (input.token || "").trim();
+  if (!host || !token) {
+    return { ok: false, steps: [], error: "Valid Databricks host and PAT token are required in Settings." };
+  }
+
+  const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+  let whId = (input.warehouseId || "").trim();
+  let whName = whId;
+
+  if (!whId) {
+    try {
+      const wRes = await fetchJsonWithTimeout(`${host}/api/2.0/sql/warehouses`, { headers });
+      if (!wRes.ok) {
+        return { ok: false, steps: [], error: `Could not list SQL Warehouses (HTTP ${wRes.status}).` };
+      }
+      const wData = await wRes.json();
+      const items: any[] = wData.warehouses || [];
+      const running = items.find((w) => w.state === "RUNNING") || items[0];
+      if (!running) {
+        return { ok: false, steps: [], error: "No Serverless SQL Warehouse found in this Databricks workspace." };
+      }
+      whId = String(running.id);
+      whName = String(running.name || whId);
+      if (running.state !== "RUNNING") {
+        return { ok: false, warehouseId: whId, warehouseName: whName, steps: [], error: `Warehouse "${whName}" is ${running.state}. Start it in Databricks SQL Warehouses first.` };
+      }
+    } catch (err: any) {
+      return { ok: false, steps: [], error: err?.message || "Failed to reach Databricks SQL Warehouses." };
+    }
+  }
+
+  const statements = [
+    {
+      step: "1. Bronze — Raw Events Check",
+      statement: `SELECT * FROM VALUES ('AMZ-101','Electronics',149.99), ('AMZ-102','Home',64.50), ('AMZ-103','Electronics',299.00) AS bronze(order_id, category, amount)`
+    },
+    {
+      step: "2. Silver — Clean & Deduplicate",
+      statement: `SELECT DISTINCT order_id, category, CAST(amount AS DOUBLE) AS clean_amount FROM VALUES ('AMZ-101','Electronics',149.99), ('AMZ-101','Electronics',149.99), ('AMZ-102','Home',64.50), ('AMZ-103','Electronics',299.00) AS bronze(order_id, category, amount) WHERE amount IS NOT NULL`
+    },
+    {
+      step: "3. Gold — Category Revenue KPIs",
+      statement: `SELECT category, COUNT(*) AS orders, ROUND(SUM(amount), 2) AS total_revenue FROM VALUES ('AMZ-101','Electronics',149.99), ('AMZ-102','Home',64.50), ('AMZ-103','Electronics',299.00) AS silver(order_id, category, amount) GROUP BY category ORDER BY total_revenue DESC`
+    }
+  ];
+
+  const results: DatabricksSqlStepResult[] = [];
+  for (const s of statements) {
+    const start = Date.now();
+    try {
+      const res = await fetchJsonWithTimeout(
+        `${host}/api/2.0/sql/statements`,
+        {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ warehouse_id: whId, statement: s.statement, wait_timeout: "25s" })
+        },
+        28000
+      );
+      if (!res.ok) {
+        results.push({ step: s.step, statement: s.statement, ok: false, error: `HTTP ${res.status}`, durationMs: Date.now() - start });
+        continue;
+      }
+      const data = await res.json();
+      if (data?.status?.state === "SUCCEEDED") {
+        const cols = (data?.manifest?.schema?.columns || []).map((c: any) => String(c.name));
+        const rows = data?.result?.data_array || [];
+        results.push({ step: s.step, statement: s.statement, ok: true, columns: cols, rows, durationMs: Date.now() - start });
+      } else {
+        results.push({
+          step: s.step,
+          statement: s.statement,
+          ok: false,
+          error: data?.status?.error?.message || `State: ${data?.status?.state || "UNKNOWN"}`,
+          durationMs: Date.now() - start
+        });
+      }
+    } catch (err: any) {
+      results.push({ step: s.step, statement: s.statement, ok: false, error: err?.message || "Execution error", durationMs: Date.now() - start });
+    }
+  }
+
+  return {
+    ok: results.every((r) => r.ok),
+    warehouseId: whId,
+    warehouseName: whName,
+    steps: results
+  };
+}
+

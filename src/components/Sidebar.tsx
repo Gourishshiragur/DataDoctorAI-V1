@@ -45,6 +45,7 @@ export default function Sidebar({
     { id: "monitor", label: "Runs & Repairs", hint: "Watch live runs & fix errors", icon: Activity },
     { id: "lake", label: "Data Tables", hint: "Raw, cleaned & summary tables", icon: Database },
     { id: "conversational_ai", label: "AI Copilot", hint: "Ask questions & fix code", icon: MessageSquare },
+    { id: "studio", label: "SQL & MCP Studio", hint: "SQL, MCP tools & agent memory", icon: Terminal },
     { id: "enterprise", label: "Automation & Safety", hint: "Schedules, docs & security", icon: ShieldCheck },
     { id: "settings", label: "Settings", hint: "Free vs Enterprise & API keys", icon: Settings },
   ];
