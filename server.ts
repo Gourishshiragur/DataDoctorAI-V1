@@ -36,6 +36,20 @@ import { handleMcpJsonRpc, listMcpResources, MCP_PROMPTS, MCP_PROTOCOL_VERSION, 
 import { executeReadOnlyLakeSql, listSyncedSqlTables, syncLakeToSqlite } from "./server/sqlWorkbench";
 import { createTraceId, listIncidentMemory, listTraceSpans, recordResolvedIncident, recordTraceSpan } from "./server/incidentMemory";
 import {
+  buildDatabricksSyncScript,
+  buildGoldReport,
+  clearResolvedDlq,
+  executeDatabricksRealSync,
+  exportGoldReportCsv,
+  listDlqEntries,
+  listSources,
+  resolveDlqEntry,
+  runMultiSourceDemoPipeline,
+  startConnectorPollerLoop,
+  syncSingleSource,
+  updateSourceConfig
+} from "./server/multiSourceEngine";
+import {
   appendAuditLog,
   createApiKey,
   deleteVaultSecret,
@@ -2269,6 +2283,151 @@ app.get("/api/health", (_req, res) => {
   });
 });
 
+// 13. Multi-Source Ingestion Hub, DLQ, End-to-End Join Pipeline, Gold Report & Real Databricks Sync
+app.get("/api/sources", (_req, res) => {
+  const sources = listSources();
+  const dlqOpenCount = listDlqEntries(false).length;
+  res.json({ sources, dlqOpenCount });
+});
+
+app.post("/api/sources/:id/toggle", (req, res) => {
+  const updated = updateSourceConfig(req.params.id, {
+    enabled: typeof req.body?.enabled === "boolean" ? req.body.enabled : undefined,
+    pollIntervalSeconds:
+      typeof req.body?.pollIntervalSeconds === "number" ? req.body.pollIntervalSeconds : undefined
+  });
+  if (!updated) return res.status(404).json({ error: "Source not found." });
+  appendAuditLog({
+    action: "SOURCE_CONFIG_UPDATED",
+    resource: updated.id,
+    details: `enabled=${updated.enabled}, pollInterval=${updated.pollIntervalSeconds}s`
+  });
+  res.json({ success: true, source: updated });
+});
+
+app.post("/api/sources/:id/sync", authRateLimit, async (req, res) => {
+  try {
+    const result = await syncSingleSource(req.params.id);
+    res.status(result.ok ? 200 : 400).json(result);
+  } catch (err: any) {
+    res.status(404).json({ ok: false, error: err?.message || "Source sync failed." });
+  }
+});
+
+app.get("/api/dlq", (_req, res) => {
+  res.json(listDlqEntries(true));
+});
+
+app.post("/api/dlq/:id/resolve", (req, res) => {
+  const ok = resolveDlqEntry(req.params.id);
+  if (!ok) return res.status(404).json({ error: "DLQ entry not found." });
+  res.json({ success: true });
+});
+
+app.delete("/api/dlq", (_req, res) => {
+  const removed = clearResolvedDlq();
+  res.json({ success: true, removed });
+});
+
+app.post("/api/pipelines/run-multisource", authRateLimit, async (_req, res) => {
+  try {
+    const summary = await runMultiSourceDemoPipeline();
+
+    // Record into runs.json so Dashboard & Runs & Repairs show this live execution
+    const runs = readJSON<PipelineRun[]>(RUNS_FILE, []);
+    const runRecord: PipelineRun = {
+      id: summary.runId,
+      pipeline_id: "pipeline_multisource_e2e",
+      pipeline_name: "Multi-Source E-Com & Banking (Live)",
+      status: "COMPLETED",
+      started_at: summary.startedAt,
+      ended_at: summary.completedAt,
+      pipeline_mode: "Demo",
+      execution_backend: "Local Multi-Source Engine",
+      rows_read: summary.funnel.bronzeRows,
+      quality_score: summary.kpis.dataQualityScore,
+      step_runs: [
+        {
+          step_id: "ms_step_bronze",
+          status: "COMPLETED",
+          started_at: summary.startedAt,
+          ended_at: summary.completedAt,
+          rows_processed: summary.funnel.bronzeRows,
+          execution_details: { sources: summary.sourcesSynced.length, pii_masked: summary.funnel.piiFieldsMasked }
+        },
+        {
+          step_id: "ms_step_silver",
+          status: "COMPLETED",
+          started_at: summary.startedAt,
+          ended_at: summary.completedAt,
+          rows_processed: summary.funnel.silverRows,
+          execution_details: { duplicates_removed: summary.funnel.duplicatesRemoved, quarantined: summary.funnel.quarantinedRows }
+        },
+        {
+          step_id: "ms_step_gold",
+          status: "COMPLETED",
+          started_at: summary.startedAt,
+          ended_at: summary.completedAt,
+          rows_processed: summary.funnel.goldTablesPublished,
+          execution_details: { ecommerce_usd: summary.kpis.ecommerceGrossUsd, banking_usd: summary.kpis.bankingVolumeUsd }
+        }
+      ],
+      business_metrics: {
+        revenue_usd: summary.kpis.ecommerceGrossUsd,
+        banking_volume_usd: summary.kpis.bankingVolumeUsd,
+        quarantined_rows: summary.funnel.quarantinedRows
+      }
+    };
+    runs.push(runRecord);
+    writeJSON(RUNS_FILE, runs.slice(-60));
+
+    res.json({ success: true, summary });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err?.message || "Multi-source pipeline failed." });
+  }
+});
+
+app.get("/api/reports/gold", (_req, res) => {
+  res.json(buildGoldReport());
+});
+
+app.get("/api/reports/gold/export-csv", (_req, res) => {
+  const csv = exportGoldReportCsv();
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="datadoctor-gold-report.csv"');
+  res.send(csv);
+});
+
+app.get("/api/databricks/sync-script", (_req, res) => {
+  res.json(buildDatabricksSyncScript());
+});
+
+app.post("/api/databricks/sync-real", authRateLimit, async (req, res) => {
+  const saved = readJSON<CredentialSettings>(SETTINGS_FILE, { mode: "Demo" });
+  const host = String(req.body?.databricksHost ?? saved.databricksHost ?? "");
+  const token = String(req.body?.databricksToken || saved.databricksToken || "");
+  const warehouseId = req.body?.warehouseId ? String(req.body.warehouseId) : undefined;
+  const started = Date.now();
+  const traceId = createTraceId();
+
+  const result = await executeDatabricksRealSync({ host, token, warehouseId });
+  recordTraceSpan({
+    traceId,
+    component: "databricks",
+    operation: "sync_real_gold_tables",
+    status: result.ok ? "OK" : "WARN",
+    durationMs: Date.now() - started,
+    attributes: { statements: result.results.length, warehouse: result.warehouseName || "auto" }
+  });
+  appendAuditLog({
+    action: "DATABRICKS_REAL_SYNC",
+    resource: result.schemaName || "datadoctor_gold",
+    status: result.ok ? "OK" : "WARN",
+    details: result.ok ? `Synced real Gold tables to ${result.warehouseName}` : (result.error || "Sync incomplete")
+  });
+  res.json(result);
+});
+
 // Serve static frontend assets or hook Vite middleware
 async function startServer() {
   if (process.env.NODE_ENV !== "production") {
@@ -2297,6 +2456,9 @@ async function startServer() {
       console.error("Scheduler HTTP trigger failed:", err);
     }
   });
+
+  // Start live multi-source connector polling loop
+  startConnectorPollerLoop();
 
   app.listen(PORT, "0.0.0.0", () => {
     appendAuditLog({

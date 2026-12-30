@@ -41,7 +41,7 @@ export interface DatabricksTestResult {
   recommendation: string;
 }
 
-function normalizeAndValidateDatabricksHost(rawHost: string): string | null {
+export function normalizeAndValidateDatabricksHost(rawHost: string): string | null {
   const trimmed = (rawHost || "").trim().replace(/\/+$/, "");
   if (!trimmed) return null;
   const candidate = trimmed.startsWith("http://") || trimmed.startsWith("https://")

@@ -5,6 +5,7 @@ import { handleMcpJsonRpc, MCP_PROTOCOL_VERSION, MCP_TOOLS } from "../server/mcp
 import { redactPII, verifyAuditChain } from "../server/enterpriseSecurity";
 import { validatePatchDryRun } from "../server/ragEval";
 import { searchIncidentMemory, evaluateAnswerGroundedness } from "../server/incidentMemory";
+import { isAllowedExternalApiUrl, listSources, buildGoldReport, buildDatabricksSyncScript } from "../server/multiSourceEngine";
 
 describe("SQL Workbench Read-Only Guardrails", () => {
   it("allows single SELECT, WITH, EXPLAIN, and PRAGMA table_info statements", () => {
@@ -138,5 +139,36 @@ describe("Security, Patch Validation & Incident Memory", () => {
     const check = verifyAuditChain();
     assert.equal(typeof check.valid, "boolean");
     assert.equal(check.valid, true);
+  });
+});
+
+describe("Multi-Source Ingestion, Gold Report & Databricks SQL Sync", () => {
+  it("blocks private/non-HTTPS URLs and allows valid public HTTPS APIs", () => {
+    assert.equal(isAllowedExternalApiUrl("https://fakestoreapi.com/products"), true);
+    assert.equal(isAllowedExternalApiUrl("https://open.er-api.com/v6/latest/USD"), true);
+    assert.equal(isAllowedExternalApiUrl("http://fakestoreapi.com/products"), false);
+    assert.equal(isAllowedExternalApiUrl("https://localhost:3000/api/health"), false);
+    assert.equal(isAllowedExternalApiUrl("https://169.254.169.254/latest/meta-data"), false);
+    assert.equal(isAllowedExternalApiUrl("https://10.0.0.5/internal"), false);
+  });
+
+  it("registers all 5 live/free multi-source connectors", () => {
+    const sources = listSources();
+    assert.ok(sources.length >= 5);
+    assert.ok(sources.some((s) => s.id === "src_fakestore_products"));
+    assert.ok(sources.some((s) => s.id === "src_fx_rates"));
+    assert.ok(sources.some((s) => s.id === "src_amazon_orders"));
+    assert.ok(sources.some((s) => s.id === "src_banking_txns"));
+  });
+
+  it("builds Gold report shape and Databricks Unity Catalog sync script safely", () => {
+    const report = buildGoldReport();
+    assert.equal(typeof report.hasData, "boolean");
+    assert.ok(Array.isArray(report.revenueByCategory));
+    assert.ok(Array.isArray(report.funnel));
+
+    const script = buildDatabricksSyncScript();
+    assert.equal(script.schemaName, "workspace.datadoctor_gold");
+    assert.ok(script.fullScript.includes("CREATE SCHEMA IF NOT EXISTS workspace.datadoctor_gold"));
   });
 });

@@ -9,13 +9,16 @@ import ConversationalAIView from "./components/ConversationalAIView";
 import DataLakeExplorerView from "./components/DataLakeExplorerView";
 import EnterpriseHubView from "./components/EnterpriseHubView";
 import SeniorStudioView from "./components/SeniorStudioView";
+import IngestionHubView from "./components/IngestionHubView";
+import GoldReportView from "./components/GoldReportView";
+import PortfolioShowcaseView from "./components/PortfolioShowcaseView";
 import AuthModal, { AuthenticatedUser } from "./components/AuthModal";
 import { Pipeline, PipelineRun, CredentialSettings } from "./types";
 
 const SESSION_KEY = "datadoctor_session_token";
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<string>("dashboard");
+  const [activeTab, setActiveTab] = useState<string>("showcase");
   const [pipelines, setPipelines] = useState<Pipeline[]>([]);
   const [runs, setRuns] = useState<PipelineRun[]>([]);
   const [settings, setSettings] = useState<CredentialSettings>({ mode: "Demo" });
@@ -217,6 +220,25 @@ export default function App() {
 
       {/* Main viewport */}
       <main id="main-viewport" className="flex-1 overflow-y-auto overflow-x-hidden bg-slate-950 p-4 sm:p-6 lg:p-8">
+        {activeTab === "showcase" && (
+          <PortfolioShowcaseView
+            onNavigate={navigateTab}
+            onRefreshData={loadData}
+          />
+        )}
+
+        {activeTab === "sources" && (
+          <IngestionHubView
+            onNavigateToReport={() => navigateTab("report")}
+            onNavigateToLake={() => navigateTab("lake")}
+            onRefreshData={loadData}
+          />
+        )}
+
+        {activeTab === "report" && (
+          <GoldReportView onRefreshData={loadData} />
+        )}
+
         {activeTab === "dashboard" && (
           <DashboardView 
             pipelines={pipelines} 

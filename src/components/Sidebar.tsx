@@ -14,7 +14,10 @@ import {
   MessageSquare,
   User,
   LogOut,
-  X
+  X,
+  Award,
+  Globe,
+  BarChart3
 } from "lucide-react";
 import { AuthenticatedUser } from "./AuthModal";
 
@@ -40,10 +43,13 @@ export default function Sidebar({
   onCloseMobile
 }: SidebarProps) {
   const menuItems = [
+    { id: "showcase", label: "Portfolio Showcase", hint: "Architecture, skills & 60s demo", icon: Award },
     { id: "dashboard", label: "Dashboard", hint: "Overview & 4-step guide", icon: LayoutDashboard },
+    { id: "sources", label: "Live Sources", hint: "APIs, Amazon, Banking & DLQ", icon: Globe },
     { id: "builder", label: "Pipelines", hint: "Upload data & build flows", icon: GitFork },
     { id: "monitor", label: "Runs & Repairs", hint: "Watch live runs & fix errors", icon: Activity },
     { id: "lake", label: "Data Tables", hint: "Raw, cleaned & summary tables", icon: Database },
+    { id: "report", label: "Gold Report", hint: "Charts, KPIs & Databricks sync", icon: BarChart3 },
     { id: "conversational_ai", label: "AI Copilot", hint: "Ask questions & fix code", icon: MessageSquare },
     { id: "studio", label: "SQL & MCP Studio", hint: "SQL, MCP tools & agent memory", icon: Terminal },
     { id: "enterprise", label: "Automation & Safety", hint: "Schedules, docs & security", icon: ShieldCheck },
